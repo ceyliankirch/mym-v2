@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { CalendarDays, Clock, MapPin, Ticket, CheckCircle2, Snowflake, Plus, Info, X } from "lucide-react";
 import { inscrirePatinoire } from "@/app/actions/patinoire";
 import { validerParticipants, MAX_INVITES, MAX_ACCOMPAGNANTS } from "@/lib/patinoire";
@@ -39,17 +39,49 @@ export default function PatinoireClient() {
   const [participants, setParticipants] = useState([]);
   const [prenomConfirme, setPrenomConfirme] = useState("");
   const [ouvertA] = useState(() => Date.now());
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const turnstileRef = useRef(null);
+  const widgetId = useRef(null);
+  const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
 
   useEffect(() => {
     const t = setTimeout(() => setVisible(true), 80);
     return () => clearTimeout(t);
   }, []);
 
+  // 🛡️ Cloudflare Turnstile : test anti-robot (invisible dans la plupart des cas)
+  useEffect(() => {
+    if (!siteKey || status === "success") return;
+    const afficher = () => {
+      if (!turnstileRef.current || widgetId.current !== null || !window.turnstile) return;
+      widgetId.current = window.turnstile.render(turnstileRef.current, {
+        sitekey: siteKey,
+        callback: (t) => setTurnstileToken(t),
+        "expired-callback": () => setTurnstileToken(""),
+        "error-callback": () => setTurnstileToken(""),
+      });
+    };
+    if (window.turnstile) afficher();
+    else {
+      let script = document.getElementById("cf-turnstile-script");
+      if (!script) {
+        script = document.createElement("script");
+        script.id = "cf-turnstile-script";
+        script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+        script.async = true;
+        document.head.appendChild(script);
+      }
+      script.addEventListener("load", afficher);
+      return () => script.removeEventListener("load", afficher);
+    }
+  }, [siteKey, status]);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     const check = validerParticipants(participants);
     if (check.error) { setErreur(check.error); return; }
+    if (siteKey && !turnstileToken) { setErreur("Merci de patienter, la vérification anti-robot est en cours."); return; }
     setStatus("submitting");
     setErreur("");
     const res = await inscrirePatinoire({
@@ -59,13 +91,17 @@ export default function PatinoireClient() {
       participants: check.participants,
       siteWeb: form.get("siteWeb"),
       delaiMs: Date.now() - ouvertA,
+      turnstileToken,
     });
     if (res?.success) {
       setPrenomConfirme((form.get("prenom") || "").toString().trim());
+      widgetId.current = null;
+      setTurnstileToken("");
       setStatus("success");
     } else {
       setErreur(res?.error || "Une erreur est survenue. Merci de réessayer.");
       setStatus("idle");
+      if (siteKey && window.turnstile && widgetId.current !== null) { window.turnstile.reset(widgetId.current); setTurnstileToken(""); }
     }
   };
 
@@ -249,6 +285,8 @@ export default function PatinoireClient() {
                   <label htmlFor="email" style={label}>Votre email *</label>
                   <input id="email" name="email" type="email" required autoComplete="email" placeholder="Pour recevoir une confirmation" maxLength={200} style={champ} {...focus} />
                 </div>
+
+                {siteKey && <div ref={turnstileRef} />}
 
                 {erreur && (
                   <div role="alert" style={{ background: "#fef2f2", color: "#991b1b", padding: "10px 14px", borderRadius: 12, fontSize: 13, fontWeight: 600 }}>{erreur}</div>

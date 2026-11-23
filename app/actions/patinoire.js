@@ -3,10 +3,30 @@
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/auth";
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { sendPatinoireInscriptionEmail, sendPatinoireNotificationEmail } from "@/lib/email";
 import { validerParticipants, nomAleatoire } from "@/lib/patinoire";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// 🛡️ Vérifie le jeton Cloudflare Turnstile. Sans clé secrète configurée (TURNSTILE_SECRET_KEY),
+// la vérification est ignorée pour ne pas bloquer le site : les autres filtres anti-robots restent actifs.
+async function turnstileValide(token) {
+  const secret = process.env.TURNSTILE_SECRET_KEY;
+  if (!secret) return true;
+  if (!token) return false;
+  try {
+    const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim();
+    const body = new URLSearchParams({ secret, response: token.toString() });
+    if (ip) body.set("remoteip", ip);
+    const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body });
+    const data = await res.json();
+    return data?.success === true;
+  } catch (e) {
+    console.error("Erreur vérification Turnstile :", e);
+    return false;
+  }
+}
 
 async function estAdmin() {
   const session = await auth();
@@ -16,7 +36,7 @@ async function estAdmin() {
 
 // ⛸️ Inscription publique à la soirée patinoire (page /patinoire).
 // Renvoie { success } ou { error } — le formulaire est géré côté client.
-export async function inscrirePatinoire({ nom, prenom, email, participants: participantsBruts, siteWeb, delaiMs }) {
+export async function inscrirePatinoire({ nom, prenom, email, participants: participantsBruts, siteWeb, delaiMs, turnstileToken }) {
   // Anti-robots : champ piège rempli, formulaire envoyé en moins de 3 s, ou noms générés au hasard.
   // On répond « succès » sans rien enregistrer pour ne pas aider le robot à s'adapter.
   const noms = [nom, prenom, ...(Array.isArray(participantsBruts) ? participantsBruts.flatMap((p) => [p?.nom, p?.prenom]) : [])];
@@ -24,6 +44,9 @@ export async function inscrirePatinoire({ nom, prenom, email, participants: part
     return { success: true };
   }
 
+  if (!(await turnstileValide(turnstileToken))) {
+    return { error: "La vérification anti-robot a échoué. Merci de recharger la page et de réessayer." };
+  }
   const nomClean = (nom || "").toString().trim().slice(0, 100);
   const prenomClean = (prenom || "").toString().trim().slice(0, 100);
   const emailClean = (email || "").toString().trim().toLowerCase().slice(0, 200) || null;
