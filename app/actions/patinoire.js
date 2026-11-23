@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { auth } from "@/auth";
 import { revalidatePath } from "next/cache";
 import { sendPatinoireInscriptionEmail, sendPatinoireNotificationEmail } from "@/lib/email";
-import { validerParticipants } from "@/lib/patinoire";
+import { validerParticipants, nomAleatoire } from "@/lib/patinoire";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -16,7 +16,14 @@ async function estAdmin() {
 
 // ⛸️ Inscription publique à la soirée patinoire (page /patinoire).
 // Renvoie { success } ou { error } — le formulaire est géré côté client.
-export async function inscrirePatinoire({ nom, prenom, email, participants: participantsBruts }) {
+export async function inscrirePatinoire({ nom, prenom, email, participants: participantsBruts, siteWeb, delaiMs }) {
+  // Anti-robots : champ piège rempli, formulaire envoyé en moins de 3 s, ou noms générés au hasard.
+  // On répond « succès » sans rien enregistrer pour ne pas aider le robot à s'adapter.
+  const noms = [nom, prenom, ...(Array.isArray(participantsBruts) ? participantsBruts.flatMap((p) => [p?.nom, p?.prenom]) : [])];
+  if ((siteWeb || "").toString().trim() || !(Number(delaiMs) >= 3000) || noms.some(nomAleatoire)) {
+    return { success: true };
+  }
+
   const nomClean = (nom || "").toString().trim().slice(0, 100);
   const prenomClean = (prenom || "").toString().trim().slice(0, 100);
   const emailClean = (email || "").toString().trim().toLowerCase().slice(0, 200) || null;

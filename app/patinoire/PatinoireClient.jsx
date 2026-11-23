@@ -38,6 +38,7 @@ export default function PatinoireClient() {
   const [erreur, setErreur] = useState("");
   const [participants, setParticipants] = useState([]);
   const [prenomConfirme, setPrenomConfirme] = useState("");
+  const [ouvertA] = useState(() => Date.now());
 
   useEffect(() => {
     const t = setTimeout(() => setVisible(true), 80);
@@ -56,6 +57,8 @@ export default function PatinoireClient() {
       nom: form.get("nom"),
       email: form.get("email"),
       participants: check.participants,
+      siteWeb: form.get("siteWeb"),
+      delaiMs: Date.now() - ouvertA,
     });
     if (res?.success) {
       setPrenomConfirme((form.get("prenom") || "").toString().trim());
@@ -174,6 +177,10 @@ export default function PatinoireClient() {
               </div>
             ) : (
               <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+                {/* Champ piège anti-robots : invisible pour les humains */}
+                <div aria-hidden="true" style={{ position: "absolute", left: "-9999px", width: 1, height: 1, overflow: "hidden" }}>
+                  <label>Site web<input type="text" name="siteWeb" tabIndex={-1} autoComplete="off" /></label>
+                </div>
                 <div>
                   <h3 style={{ fontSize: 24, fontWeight: 900, letterSpacing: "-0.5px", margin: "0 0 6px" }}>Je m&apos;inscris</h3>
                   <p style={{ fontSize: 13, color: "#8aa", margin: 0 }}>Gratuit · participants, parents, partenaires et leurs invités</p>
