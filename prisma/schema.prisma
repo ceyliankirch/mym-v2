@@ -45,6 +45,7 @@ model PatinoireInscription {
   patineurs Int      @default(1) // nombre de personnes qui chausseront les patins
   // Détail des participants : [{ prenom, nom, naissance (YYYY-MM-DD), role: "patineur" | "accompagnant", responsable }]
   participants Json?
+  listeAttente Boolean @default(false) // true = au-delà de la capacité (PATINOIRE_CAPACITE), en attente d'une place
   createdAt DateTime @default(now())
 
   @@index([createdAt])

@@ -1,7 +1,8 @@
 "use client";
 import { useState, useEffect, useMemo } from "react";
-import { Search, Trash2, Download, Loader, Snowflake, Users, ExternalLink } from "lucide-react";
-import { listerInscriptionsPatinoire, supprimerInscriptionPatinoire } from "@/app/actions/patinoire";
+import { Search, Trash2, Download, Loader, Snowflake, Users, ExternalLink, Hourglass, CheckCircle2 } from "lucide-react";
+import { listerInscriptionsPatinoire, supprimerInscriptionPatinoire, confirmerInscriptionPatinoire } from "@/app/actions/patinoire";
+import { PATINOIRE_CAPACITE } from "@/lib/patinoire";
 
 const C = {
   yellow: "#FFC801",
@@ -26,7 +27,7 @@ export default function PatinoireSection() {
   const [loading, setLoading] = useState(true);
   const [erreur, setErreur] = useState("");
   const [recherche, setRecherche] = useState("");
-  const [vue, setVue] = useState("inscriptions"); // inscriptions | personnes
+  const [vue, setVue] = useState("inscriptions"); // inscriptions | personnes | attente
 
   useEffect(() => {
     let annule = false;
@@ -39,19 +40,24 @@ export default function PatinoireSection() {
     return () => { annule = true; };
   }, []);
 
-  const totalPatineurs = useMemo(() => inscriptions.reduce((n, i) => n + i.patineurs, 0), [inscriptions]);
+  const confirmees = useMemo(() => inscriptions.filter((i) => !i.listeAttente), [inscriptions]);
+  // Liste d'attente : la plus ancienne en premier (ordre d'arrivée)
+  const attente = useMemo(() => inscriptions.filter((i) => i.listeAttente).reverse(), [inscriptions]);
+  const totalPatineurs = useMemo(() => confirmees.reduce((n, i) => n + i.patineurs, 0), [confirmees]);
+  const personnesAttente = useMemo(() => attente.reduce((n, i) => n + i.patineurs, 0), [attente]);
 
   const filtrees = useMemo(() => {
     const q = recherche.trim().toLowerCase();
-    if (!q) return inscriptions;
-    return inscriptions.filter((i) => `${i.prenom} ${i.nom} ${i.email || ""}`.toLowerCase().includes(q));
-  }, [inscriptions, recherche]);
+    const base = vue === "attente" ? attente : confirmees;
+    if (!q) return base;
+    return base.filter((i) => `${i.prenom} ${i.nom} ${i.email || ""}`.toLowerCase().includes(q));
+  }, [confirmees, attente, vue, recherche]);
 
   // Vue « Personnes » : une ligne par personne attendue (l'inscrit(e) + ses invités / accompagnants)
   const personnes = useMemo(() => {
     const q = recherche.trim().toLowerCase();
     const lignes = [];
-    inscriptions.forEach((i) => {
+    confirmees.forEach((i) => {
       const parts = Array.isArray(i.participants) ? i.participants : [];
       const memeNom = (p) => p.prenom.trim().toLowerCase() === i.prenom.trim().toLowerCase() && p.nom.trim().toLowerCase() === i.nom.trim().toLowerCase();
       if (!parts.some(memeNom)) lignes.push({ cle: `${i.id}-inscrit`, nom: i.nom, prenom: i.prenom, role: "Inscrit(e)", email: i.email, inscritPar: null, createdAt: i.createdAt });
@@ -61,7 +67,14 @@ export default function PatinoireSection() {
       }));
     });
     return q ? lignes.filter((l) => `${l.prenom} ${l.nom} ${l.email || ""} ${l.inscritPar || ""}`.toLowerCase().includes(q)) : lignes;
-  }, [inscriptions, recherche]);
+  }, [confirmees, recherche]);
+
+  const confirmer = async (i) => {
+    if (!window.confirm(`Confirmer la place de ${i.prenom} ${i.nom} (${i.patineurs} personne${i.patineurs > 1 ? "s" : ""}) ?${i.email ? " Un email de confirmation lui sera envoyé." : ""}`)) return;
+    const res = await confirmerInscriptionPatinoire(i.id);
+    if (res?.success) setInscriptions((liste) => liste.map((x) => (x.id === i.id ? { ...x, listeAttente: false } : x)));
+    else window.alert(res?.error || "Erreur lors de la confirmation");
+  };
 
   const supprimer = async (i) => {
     if (!window.confirm(`Supprimer l'inscription de ${i.prenom} ${i.nom} ?`)) return;
@@ -76,12 +89,12 @@ export default function PatinoireSection() {
       ? [["Nom", "Prénom", "Rôle", "Email", "Inscrit par", "Inscrit le"].map(echap).join(";")]
       : [["Nom", "Prénom", "Email", "Personnes", "Invités / accompagnants", "Inscrit le"].map(echap).join(";")];
     if (vue === "personnes") personnes.forEach((l) => lignes.push([l.nom, l.prenom, l.role, l.email, l.inscritPar, formatDate(l.createdAt)].map(echap).join(";")));
-    else inscriptions.forEach((i) => lignes.push([i.nom, i.prenom, i.email, i.patineurs, (i.participants || []).map(descriptionParticipant).join(" | "), formatDate(i.createdAt)].map(echap).join(";")));
+    else filtrees.forEach((i) => lignes.push([i.nom, i.prenom, i.email, i.patineurs, (i.participants || []).map(descriptionParticipant).join(" | "), formatDate(i.createdAt)].map(echap).join(";")));
     const blob = new Blob(["﻿" + lignes.join("\n")], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = vue === "personnes" ? "personnes-soiree-patinoire.csv" : "inscrits-soiree-patinoire.csv";
+    a.download = vue === "personnes" ? "personnes-soiree-patinoire.csv" : vue === "attente" ? "liste-attente-soiree-patinoire.csv" : "inscrits-soiree-patinoire.csv";
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -90,8 +103,9 @@ export default function PatinoireSection() {
     <div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 24, marginBottom: 24 }}>
         {[
-          { label: "Personnes au total", valeur: totalPatineurs, Icon: Snowflake },
-          { label: "Inscriptions", valeur: inscriptions.length, Icon: Users },
+          { label: `Personnes au total (sur ${PATINOIRE_CAPACITE})`, valeur: totalPatineurs, Icon: Snowflake },
+          { label: "Inscriptions", valeur: confirmees.length, Icon: Users },
+          { label: `Liste d'attente (${personnesAttente} pers.)`, valeur: attente.length, Icon: Hourglass },
         ].map(({ label, valeur, Icon }) => (
           <div key={label} style={{ background: C.white, borderRadius: 24, padding: "24px 28px", display: "flex", alignItems: "center", gap: 18 }}>
             <div style={{ width: 52, height: 52, borderRadius: 16, background: C.yellow + "30", display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -114,7 +128,7 @@ export default function PatinoireSection() {
           />
         </div>
         <div style={{ display: "flex", gap: 6, background: C.white, borderRadius: 999, padding: 4 }}>
-          {[["inscriptions", "Inscriptions"], ["personnes", "Toutes les personnes"]].map(([id, texte]) => (
+          {[["inscriptions", "Inscriptions"], ["personnes", "Toutes les personnes"], ["attente", `Liste d'attente (${attente.length})`]].map(([id, texte]) => (
             <button key={id} onClick={() => setVue(id)}
               style={{ border: "none", borderRadius: 999, padding: "8px 16px", fontSize: 12, fontWeight: 800, cursor: "pointer", background: vue === id ? C.yellow : "transparent", color: C.teal }}>
               {texte}
@@ -163,7 +177,7 @@ export default function PatinoireSection() {
               <tr><td colSpan={7} style={{ ...td, textAlign: "center", color: C.gray }}><Loader size={16} style={{ verticalAlign: "middle" }} /> Chargement…</td></tr>
             )}
             {!loading && filtrees.length === 0 && (
-              <tr><td colSpan={7} style={{ ...td, textAlign: "center", color: C.gray }}>{inscriptions.length === 0 ? "Aucune inscription pour le moment." : "Aucun résultat."}</td></tr>
+              <tr><td colSpan={7} style={{ ...td, textAlign: "center", color: C.gray }}>{recherche.trim() ? "Aucun résultat." : vue === "attente" ? "Personne en liste d'attente." : "Aucune inscription pour le moment."}</td></tr>
             )}
             {filtrees.map((i) => (
               <tr key={i.id}>
@@ -175,7 +189,13 @@ export default function PatinoireSection() {
                   {(i.participants || []).length === 0 ? "—" : i.participants.map((p, k) => <div key={k}>{descriptionParticipant(p)}</div>)}
                 </td>
                 <td style={td}>{formatDate(i.createdAt)}</td>
-                <td style={{ ...td, textAlign: "right" }}>
+                <td style={{ ...td, textAlign: "right", whiteSpace: "nowrap" }}>
+                  {i.listeAttente && (
+                    <button onClick={() => confirmer(i)} aria-label={`Confirmer la place de ${i.prenom} ${i.nom}`} title="Lui attribuer une place"
+                      style={{ background: "transparent", border: "none", cursor: "pointer", color: "#16a34a", padding: 6 }}>
+                      <CheckCircle2 size={16} />
+                    </button>
+                  )}
                   <button onClick={() => supprimer(i)} aria-label={`Supprimer ${i.prenom} ${i.nom}`} title="Supprimer"
                     style={{ background: "transparent", border: "none", cursor: "pointer", color: "#ef4444", padding: 6 }}>
                     <Trash2 size={16} />

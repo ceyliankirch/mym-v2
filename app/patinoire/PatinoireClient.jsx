@@ -32,12 +32,14 @@ const focus = { onFocus: (e) => (e.target.style.borderColor = C.yellow), onBlur:
 let prochainId = 1;
 const nouveauParticipant = (role) => ({ id: prochainId++, prenom: "", nom: "", email: "", role });
 
-export default function PatinoireClient() {
+export default function PatinoireClient({ placesRestantes = null }) {
   const [visible, setVisible] = useState(false);
   const [status, setStatus] = useState("idle"); // idle | submitting | success
   const [erreur, setErreur] = useState("");
   const [participants, setParticipants] = useState([]);
   const [prenomConfirme, setPrenomConfirme] = useState("");
+  const [enAttente, setEnAttente] = useState(false);
+  const complet = placesRestantes === 0;
   const [ouvertA] = useState(() => Date.now());
   const [turnstileToken, setTurnstileToken] = useState("");
   const turnstileRef = useRef(null);
@@ -95,6 +97,7 @@ export default function PatinoireClient() {
     });
     if (res?.success) {
       setPrenomConfirme((form.get("prenom") || "").toString().trim());
+      setEnAttente(!!res.listeAttente);
       widgetId.current = null;
       setTurnstileToken("");
       setStatus("success");
@@ -202,7 +205,9 @@ export default function PatinoireClient() {
                 </div>
                 <h3 style={{ fontSize: 24, fontWeight: 900, margin: "0 0 12px" }}>C&apos;est noté{prenomConfirme ? `, ${prenomConfirme}` : ""} !</h3>
                 <p style={{ fontSize: 15, color: "#5a7a84", lineHeight: 1.7, margin: "0 0 28px" }}>
-                  Votre inscription à la soirée patinoire du vendredi 11 décembre est bien enregistrée. À très vite sur la glace !
+                  {enAttente
+                    ? "La soirée est complète : votre inscription est enregistrée sur liste d'attente. Nous vous préviendrons par email dès qu'une place se libère."
+                    : "Votre inscription à la soirée patinoire du vendredi 11 décembre est bien enregistrée. À très vite sur la glace !"}
                 </p>
                 <button
                   onClick={() => { setStatus("idle"); setParticipants([]); }}
@@ -221,6 +226,15 @@ export default function PatinoireClient() {
                   <h3 style={{ fontSize: 24, fontWeight: 900, letterSpacing: "-0.5px", margin: "0 0 6px" }}>Je m&apos;inscris</h3>
                   <p style={{ fontSize: 13, color: "#8aa", margin: 0 }}>Gratuit · participants, parents, partenaires et leurs invités</p>
                 </div>
+
+                {complet && (
+                  <div style={{ display: "flex", alignItems: "flex-start", gap: 12, background: C.lilac, borderRadius: 16, padding: "14px 18px" }}>
+                    <Info size={20} style={{ flexShrink: 0, marginTop: 2 }} />
+                    <p style={{ margin: 0, fontSize: 14, fontWeight: 700, lineHeight: 1.6 }}>
+                      La soirée est complète. Vous pouvez vous inscrire sur liste d&apos;attente : nous vous préviendrons par email si une place se libère.
+                    </p>
+                  </div>
+                )}
 
                 <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
                   <div style={{ flex: "1 1 180px", display: "flex", flexDirection: "column", gap: 8 }}>
@@ -294,7 +308,7 @@ export default function PatinoireClient() {
 
                 <button type="submit" disabled={status === "submitting"}
                   style={{ border: "none", borderRadius: 999, background: C.yellow, color: C.teal, fontWeight: 800, fontSize: 14, padding: "16px 28px", cursor: status === "submitting" ? "wait" : "pointer", opacity: status === "submitting" ? 0.7 : 1, boxShadow: "0 8px 24px rgba(255,200,1,0.35)" }}>
-                  {status === "submitting" ? "Envoi en cours…" : "Valider mon inscription"}
+                  {status === "submitting" ? "Envoi en cours…" : complet ? "M'inscrire sur liste d'attente" : "Valider mon inscription"}
                 </button>
               </form>
             )}
