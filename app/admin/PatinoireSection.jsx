@@ -70,7 +70,9 @@ export default function PatinoireSection() {
   }, [confirmees, recherche]);
 
   const confirmer = async (i) => {
-    if (!window.confirm(`Confirmer la place de ${i.prenom} ${i.nom} (${i.patineurs} personne${i.patineurs > 1 ? "s" : ""}) ?${i.email ? " Un email de confirmation lui sera envoyé." : ""}`)) return;
+    const total = totalPatineurs + i.patineurs;
+    const depassement = total > PATINOIRE_CAPACITE ? `\n\n⚠️ La liste principale passera à ${total} personnes pour ${PATINOIRE_CAPACITE} places.` : "";
+    if (!window.confirm(`Confirmer la place de ${i.prenom} ${i.nom} (${i.patineurs} personne${i.patineurs > 1 ? "s" : ""}) ?${i.email ? " Un email de confirmation lui sera envoyé." : ""}${depassement}`)) return;
     const res = await confirmerInscriptionPatinoire(i.id);
     if (res?.success) setInscriptions((liste) => liste.map((x) => (x.id === i.id ? { ...x, listeAttente: false } : x)));
     else window.alert(res?.error || "Erreur lors de la confirmation");

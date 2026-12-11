@@ -139,27 +139,18 @@ export async function supprimerInscriptionPatinoire(id) {
   }
 }
 
-// ✅ Fait passer une inscription de la liste d'attente aux inscrits (admin), si les places le permettent,
-// puis envoie l'email de confirmation à la personne.
+// ✅ Fait passer une inscription de la liste d'attente aux inscrits (admin), puis envoie l'email de confirmation.
+// L'admin peut dépasser PATINOIRE_CAPACITE : la limite ne bloque que les inscriptions publiques.
 export async function confirmerInscriptionPatinoire(id) {
   if (!(await estAdmin())) return { error: "Accès refusé" };
   let inscription;
   try {
-    inscription = await prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('patinoire-inscription'))`;
-      const i = await tx.patinoireInscription.findUnique({ where: { id } });
-      if (!i) throw new Error("INTROUVABLE");
-      if (!i.listeAttente) return i;
-      const restantes = PATINOIRE_CAPACITE - (await placesPrises(tx));
-      if (i.patineurs > restantes) throw new Error(`PLEIN:${Math.max(0, restantes)}`);
-      return tx.patinoireInscription.update({ where: { id }, data: { listeAttente: false } });
-    });
+    // Seul le premier clic bascule l'inscription : l'email n'est pas envoyé deux fois.
+    const { count } = await prisma.patinoireInscription.updateMany({ where: { id, listeAttente: true }, data: { listeAttente: false } });
+    inscription = await prisma.patinoireInscription.findUnique({ where: { id } });
+    if (!inscription) return { error: "Inscription introuvable." };
+    if (count === 0) return { success: true };
   } catch (error) {
-    if (error.message === "INTROUVABLE") return { error: "Inscription introuvable." };
-    if (error.message?.startsWith("PLEIN:")) {
-      const restantes = Number(error.message.slice(6));
-      return { error: `Pas assez de places : ${restantes} place(s) restante(s) sur ${PATINOIRE_CAPACITE}.` };
-    }
     console.error("Erreur confirmation inscription patinoire :", error);
     return { error: "Erreur lors de la confirmation" };
   }
