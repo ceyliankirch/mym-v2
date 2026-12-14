@@ -13,6 +13,8 @@ import {
   CreditCard,
 } from "lucide-react";
 import AuthModal from "@/components/AuthModal";
+import ChampAdresse from "@/components/ChampAdresse";
+import { estChampAdresse } from "@/lib/adresse";
 import { useSession } from "next-auth/react";
 import { creerInscription } from "@/app/actions/inscriptions";
 import { verifierCodeReduction } from "@/app/actions/codesReduction";
@@ -703,7 +705,12 @@ export default function InscriptionClient({ sejour, enfants = [], coordonnees = 
                             )}
                           </label>
 
-                          {field.type === "textarea" ? (
+                          {estChampAdresse(field) ? (
+                            <ChampAdresse
+                              onChange={(v) => handleChange(field.label, v)}
+                              inputStyle={styles.input}
+                            />
+                          ) : field.type === "textarea" ? (
                             <textarea
                               required={field.required}
                               onChange={(e) =>

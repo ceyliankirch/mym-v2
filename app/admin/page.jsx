@@ -18,7 +18,7 @@ export default async function AdminPage() {
     const [sejours, inscriptions, clients, animateurs, albums, documentsManquants, enfants] = await Promise.all([
       prisma.sejour.findMany({
         include: {
-          _count: { select: { inscriptions: true } },
+          _count: { select: { inscriptions: { where: { statut: { not: "Annulée" } } } } },
         },
         orderBy: { createdAt: "desc" }
       }),
@@ -79,7 +79,7 @@ export default async function AdminPage() {
       .slice(0, 5);
 
     const stats = {
-      inscriptionsTotal: inscriptions.length,
+      inscriptionsTotal: inscriptions.filter((ins) => ins.statut !== "Annulée").length,
       ca,
       sejoursActifs: sejours.filter((s) => s.statut === "Publié").length,
       familles: clients.length,

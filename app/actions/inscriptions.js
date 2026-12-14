@@ -5,7 +5,8 @@ import { sendInscriptionReceivedEmail, sendInscriptionConfirmationEmail, sendIns
 import { generateInscriptionPdf } from "@/lib/inscriptionPdf";
 import { CATALOGUE_DOCUMENTS } from "@/lib/documents";
 import { revalidatePath } from "next/cache";
-import { STATUTS_INSCRIPTION } from "@/lib/inscriptions";
+import { STATUTS_INSCRIPTION, ajouterTraceAnnulation, retirerTraceAnnulation } from "@/lib/inscriptions";
+import { estChampAdresse, adresseComplete } from "@/lib/adresse";
 
 // 🏦 Retrouve, si la famille a choisi de régler par virement, l'IBAN de l'association
 // (configuré depuis Admin → Paramètres) à ajouter dans l'email de confirmation.
@@ -195,7 +196,7 @@ export async function supprimerEnfant(enfantId, clientId) {
     }
 
     if (enfant._count.inscriptions > 0) {
-      return { error: "Impossible de supprimer un enfant ayant des inscriptions. Annulez d'abord ses inscriptions." };
+      return { error: "Impossible de supprimer un enfant ayant des inscriptions, même annulées. Contactez-nous." };
     }
 
     await prisma.enfant.delete({ where: { id: enfantId } });
@@ -273,6 +274,13 @@ export async function creerInscription(
 
     if (!sejour) {
       return { error: "Séjour introuvable" };
+    }
+
+    // 📮 L'adresse doit comporter rue, code postal et ville
+    let champs = [];
+    try { champs = JSON.parse(sejour.formSchema || "[]"); } catch {}
+    if (champs.some((f) => estChampAdresse(f) && !adresseComplete(reponses?.[f.label]))) {
+      return { error: "Merci d'indiquer l'adresse complète : rue, code postal et ville." };
     }
 
     const client = await getOrCreateClientForUser(userId);
@@ -600,7 +608,15 @@ export async function changerStatutInscription(id, statut) {
 
     const inscription = await prisma.inscription.update({
       where: { id },
-      data: { statut },
+      data: {
+        statut,
+        // 🧾 On note l'annulation, et on efface la note si l'inscription est réactivée
+        ...(statut === "Annulée" && inscriptionActuelle?.statut !== "Annulée"
+          ? { reponsesFormulaire: ajouterTraceAnnulation(inscriptionActuelle?.reponsesFormulaire, "l'association") }
+          : statut !== "Annulée" && inscriptionActuelle?.statut === "Annulée"
+            ? { reponsesFormulaire: retirerTraceAnnulation(inscriptionActuelle.reponsesFormulaire) }
+            : {}),
+      },
       include: { client: true, enfant: true, sejour: true },
     });
 
@@ -716,7 +732,7 @@ export async function supprimerInscription(id) {
 
     await prisma.inscription.delete({ where: { id } });
 
-    if (inscription?.client?.email) {
+    if (inscription?.statut !== "Annulée" && inscription?.client?.email) {
       try {
         await sendInscriptionCancelledEmail({
           to: inscription.client.email,
@@ -738,8 +754,9 @@ export async function supprimerInscription(id) {
   }
 }
 
-// 🗑️ SUPPRIMER SA PROPRE INSCRIPTION (espace famille — vérifie que le client est bien propriétaire)
-export async function supprimerInscriptionFamille(id, clientId) {
+// ✋ SE DÉSINSCRIRE (espace famille — vérifie que le client est bien propriétaire)
+// L'inscription n'est pas supprimée : elle passe en "Annulée" avec sa trace.
+export async function annulerInscriptionFamille(id, clientId, motif) {
   if (!id || !clientId) {
     return { error: "Données incomplètes" };
   }
@@ -753,7 +770,12 @@ export async function supprimerInscriptionFamille(id, clientId) {
       return { error: "Inscription introuvable" };
     }
 
-    await prisma.inscription.delete({ where: { id } });
+    if (inscription.statut === "Annulée") {
+      return { error: "Cette inscription est déjà annulée." };
+    }
+
+    const reponsesFormulaire = ajouterTraceAnnulation(inscription.reponsesFormulaire, "la famille", motif);
+    await prisma.inscription.update({ where: { id }, data: { statut: "Annulée", reponsesFormulaire } });
 
     if (inscription.client?.email) {
       try {
@@ -770,10 +792,10 @@ export async function supprimerInscriptionFamille(id, clientId) {
     revalidatePath("/espace-famille");
     revalidatePath("/admin");
 
-    return { success: true };
+    return { success: true, trace: reponsesFormulaire["Annulation"] };
   } catch (error) {
-    console.error("Error deleting inscription (famille):", error);
-    return { error: "Erreur lors de la suppression de l'inscription" };
+    console.error("Error cancelling inscription (famille):", error);
+    return { error: "Erreur lors de la désinscription" };
   }
 }
 

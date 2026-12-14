@@ -33,7 +33,7 @@ import { creerAnimateur, modifierAnimateur, supprimerAnimateur } from "../action
 import { validerDocument, rejeterDocument } from "../actions/documents";
 // ⚡ IMPORTS INSCRIPTIONS
 import { changerStatutInscription, supprimerInscription, supprimerEnfantAdmin, renvoyerEmailInscription, demanderReinfoInscription, modifierEnfant, modifierReponsesInscription, creerInscriptionAdmin, reattribuerParticipantInscription, changerSejourInscription } from "../actions/inscriptions";
-import { STATUTS_INSCRIPTION } from "@/lib/inscriptions";
+import { STATUTS_INSCRIPTION, estActive, CLE_ANNULATION } from "@/lib/inscriptions";
 // ⚡ IMPORTS PARAMÈTRES (IBAN de l'association pour le paiement par virement)
 import { modifierParametres } from "../actions/parametres";
 import { genererCodeReduction, toggleCodeReduction, supprimerCodeReduction } from "../actions/codesReduction";
@@ -1951,7 +1951,9 @@ function DocumentValidationRow({ doc }) {
 
 /* ── MODALE : LISTE DES INSCRITS D'UN SÉJOUR ── */
 function ModalInscrits({ sejour, inscriptions, onClose, onChangerStatut, onDelete, onFicheEnfant, onCorrigerParticipant }) {
-  const inscrits = (inscriptions || []).filter((ins) => ins.sejourId === sejour.id);
+  const duSejour = (inscriptions || []).filter((ins) => ins.sejourId === sejour.id);
+  const inscrits = duSejour.filter(estActive);
+  const desinscrits = duSejour.filter((ins) => !estActive(ins));
 
   return (
     <PagePleine onClose={onClose} z={9999}>
@@ -2006,7 +2008,7 @@ function ModalInscrits({ sejour, inscriptions, onClose, onChangerStatut, onDelet
                       <StatutDropdown value={ins.statut} onChange={(v) => onChangerStatut(ins.id, v)} />
                       <button
                         onClick={() => onDelete(ins)}
-                        title="Supprimer l'inscription"
+                        title={estActive(ins) ? "Désinscrire" : "Supprimer définitivement"}
                         style={{ background: "#fee2e2", border: "none", width: "32px", height: "32px", borderRadius: "8px", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", color: "#991b1b" }}
                       >
                         <Trash2 size={14} />
@@ -2032,6 +2034,20 @@ function ModalInscrits({ sejour, inscriptions, onClose, onChangerStatut, onDelet
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {desinscrits.length > 0 && (
+          <div style={{ marginTop: "28px" }}>
+            <p style={{ fontSize: "12px", fontWeight: 800, color: "#991b1b", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "10px" }}>Désinscriptions ({desinscrits.length})</p>
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+              {desinscrits.map((ins) => (
+                <div key={ins.id} onClick={() => ins.enfant?.id && onFicheEnfant?.(ins.enfant.id)} style={{ background: "#fef2f2", borderRadius: "12px", padding: "12px 16px", cursor: "pointer" }}>
+                  <p style={{ fontSize: "13px", fontWeight: 800, color: C.teal }}>{ins.enfant?.prenom} {ins.enfant?.nom} · {ins.client?.prenom} {ins.client?.nom}</p>
+                  <p style={{ fontSize: "12px", color: "#991b1b", marginTop: "2px" }}>{ins.reponsesFormulaire?.[CLE_ANNULATION] || "Annulée"}</p>
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </div>
@@ -3111,7 +3127,11 @@ export default function AdminDashboardClient({ stats, adminPrenom, parametres, i
 
   const handleDeleteInscription = async (ins) => {
     const nom = ins.enfant ? `${ins.enfant.prenom} ${ins.enfant.nom}` : "cet inscrit";
-    if (!window.confirm(`Supprimer définitivement l'inscription de ${nom} ?`)) return;
+    if (estActive(ins)) {
+      if (!window.confirm(`Désinscrire ${nom} ? La famille reçoit un email et l'inscription reste visible comme « Annulée ».`)) return;
+      return handleChangerStatutInscription(ins.id, "Annulée");
+    }
+    if (!window.confirm(`Supprimer définitivement l'inscription annulée de ${nom} ? La trace sera perdue.`)) return;
     setInscriptionsSupprimees((s) => new Set(s).add(ins.id));
     try {
       await supprimerInscription(ins.id);
@@ -3427,6 +3447,9 @@ export default function AdminDashboardClient({ stats, adminPrenom, parametres, i
                             <span>· {ins.client?.prenom} {ins.client?.nom}</span>
                             {trouverAdresseInscription(ins) && <span>· 📍 {trouverAdresseInscription(ins)}</span>}
                           </p>
+                          {!estActive(ins) && ins.reponsesFormulaire?.[CLE_ANNULATION] && (
+                            <p style={{ fontSize: "12px", color: "#991b1b", fontWeight: 700, marginTop: "3px" }}>{ins.reponsesFormulaire[CLE_ANNULATION]}</p>
+                          )}
                         </div>
 
                         <div style={{ flex: "0 0 auto", fontSize: "12px", fontWeight: 700, color: docColor }}>
@@ -3453,7 +3476,7 @@ export default function AdminDashboardClient({ stats, adminPrenom, parametres, i
                           </button>
                           <button
                             onClick={() => handleDeleteInscription(ins)}
-                            title="Supprimer l'inscription"
+                            title={estActive(ins) ? "Désinscrire" : "Supprimer définitivement"}
                             style={{ background: "#fee2e2", border: "none", width: "30px", height: "30px", borderRadius: "8px", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", color: "#991b1b" }}
                           >
                             <Trash2 size={13} />

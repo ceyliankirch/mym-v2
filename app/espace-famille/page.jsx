@@ -22,6 +22,7 @@ export default async function EspaceFamillePage() {
     include: {
       documents: true,
       inscriptions: {
+        where: { statut: { not: "Annulée" } },
         include: { sejour: true },
         orderBy: { createdAt: "desc" },
       },

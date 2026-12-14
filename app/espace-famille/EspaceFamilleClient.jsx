@@ -25,7 +25,10 @@ import {
   ClipboardList,
 } from "lucide-react";
 import { uploaderDocument } from "@/app/actions/documents";
-import { supprimerInscriptionFamille, modifierEnfant, supprimerEnfant, creerEnfant, modifierClient, modifierReponsesInscription } from "@/app/actions/inscriptions";
+import { modifierEnfant, supprimerEnfant, creerEnfant, modifierClient, modifierReponsesInscription } from "@/app/actions/inscriptions";
+import ModalDesinscription from "./ModalDesinscription";
+import ChampAdresse from "@/components/ChampAdresse";
+import { estChampAdresse } from "@/lib/adresse";
 import { CATALOGUE_DOCUMENTS } from "@/lib/documents";
 
 const C = {
@@ -63,7 +66,7 @@ async function compresserImage(file, maxBytes) {
   return file;
 }
 
-function SejourDocumentsModal({ sejour, enfants, onClose, onUpload, uploadingDocId, uploadProgress = 0, onDeleteInscription, isDeleting }) {
+function SejourDocumentsModal({ sejour, enfants, onClose, onUpload, uploadingDocId, uploadProgress = 0, onDeleteInscription }) {
   const enfantRecord = enfants.find((e) => e.id === sejour.enfantId);
   const documentsRequis = sejour.documentsRequis || [];
   const [nomAutreDoc, setNomAutreDoc] = useState("");
@@ -198,10 +201,9 @@ function SejourDocumentsModal({ sejour, enfants, onClose, onUpload, uploadingDoc
         <div className="p-6 border-t border-slate-200">
           <button
             onClick={() => onDeleteInscription(sejour)}
-            disabled={isDeleting}
-            className="flex items-center gap-2 text-red-600 hover:bg-red-50 px-4 py-2 rounded-lg font-bold text-sm transition disabled:opacity-50"
+            className="flex items-center gap-2 text-red-600 hover:bg-red-50 px-4 py-2 rounded-lg font-bold text-sm transition"
           >
-            {isDeleting ? <Loader size={16} className="animate-spin" /> : <Trash2 size={16} />}
+            <Trash2 size={16} />
             Annuler cette inscription
           </button>
         </div>
@@ -672,7 +674,9 @@ function ReponsesInscriptionModal({ sejour, onClose }) {
               return (
                 <div key={field.id} className="flex flex-col gap-2">
                   <label className="text-[13px] font-bold text-slate-700">{field.label}{field.required && <span className="text-red-500">*</span>}</label>
-                  {field.type === "textarea" ? (
+                  {estChampAdresse(field) ? (
+                    <ChampAdresse valeur={val} onChange={(v) => setVal(field.label, v)} inputClassName="p-3 rounded-xl border border-slate-200 bg-slate-50 text-sm" />
+                  ) : field.type === "textarea" ? (
                     <textarea value={val} onChange={(e) => setVal(field.label, e.target.value)} rows={3} className="p-3 rounded-xl border border-slate-200 bg-slate-50 text-sm" />
                   ) : field.type === "select" ? (
                     <select value={val} onChange={(e) => setVal(field.label, e.target.value)} className="p-3 rounded-xl border border-slate-200 bg-slate-50 text-sm">
@@ -712,27 +716,7 @@ export default function EspaceFamilleClient({
   const [sejourEnConsultation, setSejourEnConsultation] = useState(null);
   const [reponsesEnEdition, setReponsesEnEdition] = useState(null);
   const [enfantEnConsultation, setEnfantEnConsultation] = useState(null);
-  const [isDeletingInscription, setIsDeletingInscription] = useState(false);
-
-  const handleDeleteInscription = async (sejour) => {
-    if (!window.confirm(`Annuler l'inscription de ${sejour.enfant} au séjour "${sejour.titre}" ?`)) return;
-
-    setIsDeletingInscription(true);
-    try {
-      const result = await supprimerInscriptionFamille(sejour.id, sejour.clientId);
-      if (result.error) {
-        alert(`Erreur: ${result.error}`);
-      } else {
-        setSejourEnConsultation(null);
-        window.location.reload();
-      }
-    } catch (error) {
-      alert("Erreur lors de la suppression");
-      console.error(error);
-    } finally {
-      setIsDeletingInscription(false);
-    }
-  };
+  const [sejourAAnnuler, setSejourAAnnuler] = useState(null);
 
   const handleUploadClick = async (enfantId, docType, event) => {
     const file = event.target.files?.[0];
@@ -1160,9 +1144,12 @@ export default function EspaceFamilleClient({
           onUpload={handleUploadClick}
           uploadingDocId={uploadingDocId}
           uploadProgress={uploadProgress}
-          onDeleteInscription={handleDeleteInscription}
-          isDeleting={isDeletingInscription}
+          onDeleteInscription={setSejourAAnnuler}
         />
+      )}
+
+      {sejourAAnnuler && (
+        <ModalDesinscription sejour={sejourAAnnuler} onClose={() => setSejourAAnnuler(null)} />
       )}
 
       {reponsesEnEdition && (
