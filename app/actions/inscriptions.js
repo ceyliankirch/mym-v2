@@ -1,11 +1,11 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
-import { sendInscriptionReceivedEmail, sendInscriptionConfirmationEmail, sendInscriptionCancelledEmail, sendNewInscriptionNotificationEmail, sendNewInscriptionSubmittedEmail, sendPreInscriptionEmail, sendDemandeReinfoEmail, sendInfosMisesAJourEmail } from "@/lib/email";
+import { sendInscriptionReceivedEmail, sendInscriptionConfirmationEmail, sendInscriptionCancelledEmail, sendNewInscriptionNotificationEmail, sendNewInscriptionSubmittedEmail, sendPreInscriptionEmail, sendDemandeReinfoEmail, sendInfosMisesAJourEmail, sendDemandeDesinscriptionEmails, sendDesinscriptionRefuseeEmail } from "@/lib/email";
 import { generateInscriptionPdf } from "@/lib/inscriptionPdf";
 import { CATALOGUE_DOCUMENTS } from "@/lib/documents";
 import { revalidatePath } from "next/cache";
-import { STATUTS_INSCRIPTION, ajouterTraceAnnulation, retirerTraceAnnulation } from "@/lib/inscriptions";
+import { STATUTS_INSCRIPTION, CLE_DEMANDE, CLE_ANNULATION, ajouterDemande, ajouterTraceAnnulation, retirerCle } from "@/lib/inscriptions";
 import { estChampAdresse, adresseComplete } from "@/lib/adresse";
 
 // 🏦 Retrouve, si la famille a choisi de régler par virement, l'IBAN de l'association
@@ -612,9 +612,9 @@ export async function changerStatutInscription(id, statut) {
         statut,
         // 🧾 On note l'annulation, et on efface la note si l'inscription est réactivée
         ...(statut === "Annulée" && inscriptionActuelle?.statut !== "Annulée"
-          ? { reponsesFormulaire: ajouterTraceAnnulation(inscriptionActuelle?.reponsesFormulaire, "l'association") }
+          ? { reponsesFormulaire: ajouterTraceAnnulation(inscriptionActuelle?.reponsesFormulaire) }
           : statut !== "Annulée" && inscriptionActuelle?.statut === "Annulée"
-            ? { reponsesFormulaire: retirerTraceAnnulation(inscriptionActuelle.reponsesFormulaire) }
+            ? { reponsesFormulaire: retirerCle(inscriptionActuelle.reponsesFormulaire, CLE_ANNULATION) }
             : {}),
       },
       include: { client: true, enfant: true, sejour: true },
@@ -754,9 +754,9 @@ export async function supprimerInscription(id) {
   }
 }
 
-// ✋ SE DÉSINSCRIRE (espace famille — vérifie que le client est bien propriétaire)
-// L'inscription n'est pas supprimée : elle passe en "Annulée" avec sa trace.
-export async function annulerInscriptionFamille(id, clientId, motif) {
+// ✋ DEMANDER UNE DÉSINSCRIPTION (espace famille — vérifie que le client est bien propriétaire)
+// Rien n'est annulé ici : l'association valide ou refuse depuis l'admin.
+export async function demanderDesinscriptionFamille(id, clientId, motif) {
   if (!id || !clientId) {
     return { error: "Données incomplètes" };
   }
@@ -769,33 +769,70 @@ export async function annulerInscriptionFamille(id, clientId, motif) {
     if (!inscription || inscription.clientId !== clientId) {
       return { error: "Inscription introuvable" };
     }
-
     if (inscription.statut === "Annulée") {
       return { error: "Cette inscription est déjà annulée." };
     }
+    if (inscription.reponsesFormulaire?.[CLE_DEMANDE]) {
+      return { error: "Une demande est déjà en attente pour cette inscription." };
+    }
 
-    const reponsesFormulaire = ajouterTraceAnnulation(inscription.reponsesFormulaire, "la famille", motif);
-    await prisma.inscription.update({ where: { id }, data: { statut: "Annulée", reponsesFormulaire } });
+    const reponsesFormulaire = ajouterDemande(inscription.reponsesFormulaire, motif);
+    await prisma.inscription.update({ where: { id }, data: { reponsesFormulaire } });
 
-    if (inscription.client?.email) {
-      try {
-        await sendInscriptionCancelledEmail({
-          to: inscription.client.email,
-          prenomEnfant: inscription.enfant?.prenom,
-          sejourTitre: inscription.sejour?.titre,
-        });
-      } catch (e) {
-        console.error("Erreur envoi email annulation inscription", e);
-      }
+    try {
+      await sendDemandeDesinscriptionEmails({
+        to: inscription.client?.email,
+        prenomEnfant: inscription.enfant?.prenom,
+        nomEnfant: inscription.enfant?.nom,
+        sejourTitre: inscription.sejour?.titre,
+        demande: reponsesFormulaire[CLE_DEMANDE],
+      });
+    } catch (e) {
+      console.error("Erreur envoi emails demande de désinscription", e);
     }
 
     revalidatePath("/espace-famille");
     revalidatePath("/admin");
 
-    return { success: true, trace: reponsesFormulaire["Annulation"] };
+    return { success: true, trace: reponsesFormulaire[CLE_DEMANDE] };
   } catch (error) {
-    console.error("Error cancelling inscription (famille):", error);
-    return { error: "Erreur lors de la désinscription" };
+    console.error("Error requesting cancellation (famille):", error);
+    return { error: "Erreur lors de l'envoi de la demande" };
+  }
+}
+
+// 🙅 REFUSER UNE DEMANDE DE DÉSINSCRIPTION (admin) — la validation, elle, passe
+// par changerStatutInscription(id, "Annulée").
+export async function refuserDesinscription(id) {
+  try {
+    const inscription = await prisma.inscription.findUnique({
+      where: { id },
+      include: { client: true, enfant: true, sejour: true },
+    });
+    if (!inscription?.reponsesFormulaire?.[CLE_DEMANDE]) return { error: "Aucune demande en attente." };
+
+    await prisma.inscription.update({
+      where: { id },
+      data: { reponsesFormulaire: retirerCle(inscription.reponsesFormulaire, CLE_DEMANDE) },
+    });
+
+    try {
+      await sendDesinscriptionRefuseeEmail({
+        to: inscription.client?.email,
+        prenomEnfant: inscription.enfant?.prenom,
+        sejourTitre: inscription.sejour?.titre,
+      });
+    } catch (e) {
+      console.error("Erreur envoi email refus de désinscription", e);
+    }
+
+    revalidatePath("/espace-famille");
+    revalidatePath("/admin");
+
+    return { success: true };
+  } catch (error) {
+    console.error("Error refusing cancellation:", error);
+    return { error: "Erreur lors du refus de la demande" };
   }
 }
 
@@ -816,6 +853,13 @@ export async function modifierReponsesInscription(inscriptionId, clientId, repon
     if (reponses && typeof reponses === "object") {
       const entries = Object.entries(reponses).filter(([, v]) => v !== "" && v !== null && v !== undefined);
       if (entries.length) clean = Object.fromEntries(entries);
+    }
+
+    // 🧾 La demande et la trace d'annulation ne se modifient pas depuis ce formulaire
+    for (const cle of [CLE_DEMANDE, CLE_ANNULATION]) {
+      const enBase = inscription.reponsesFormulaire?.[cle];
+      if (enBase) clean = { ...(clean || {}), [cle]: enBase };
+      else if (clean) delete clean[cle];
     }
 
     await prisma.inscription.update({

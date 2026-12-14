@@ -52,6 +52,7 @@ export default async function EspaceFamillePage() {
           ? `${new Date(ins.sejour.dateDebut).toLocaleDateString("fr-FR")} - ${new Date(ins.sejour.dateFin).toLocaleDateString("fr-FR")}`
           : "Voir détails du séjour",
         statut: ins.statut,
+        demandeDesinscription: ins.reponsesFormulaire?.["Demande de désinscription"] || null,
         isValide: ins.statut === "Paiement validé",
         documentsRequis,
         docsAEnvoyer,

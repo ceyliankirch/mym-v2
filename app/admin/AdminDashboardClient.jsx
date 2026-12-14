@@ -32,8 +32,8 @@ import { creerAnimateur, modifierAnimateur, supprimerAnimateur } from "../action
 // ⚡ IMPORTS DOCUMENTS
 import { validerDocument, rejeterDocument } from "../actions/documents";
 // ⚡ IMPORTS INSCRIPTIONS
-import { changerStatutInscription, supprimerInscription, supprimerEnfantAdmin, renvoyerEmailInscription, demanderReinfoInscription, modifierEnfant, modifierReponsesInscription, creerInscriptionAdmin, reattribuerParticipantInscription, changerSejourInscription } from "../actions/inscriptions";
-import { STATUTS_INSCRIPTION, estActive, CLE_ANNULATION } from "@/lib/inscriptions";
+import { changerStatutInscription, supprimerInscription, supprimerEnfantAdmin, renvoyerEmailInscription, demanderReinfoInscription, refuserDesinscription, modifierEnfant, modifierReponsesInscription, creerInscriptionAdmin, reattribuerParticipantInscription, changerSejourInscription } from "../actions/inscriptions";
+import { STATUTS_INSCRIPTION, estActive, demandeEnAttente, CLE_ANNULATION, CLE_DEMANDE } from "@/lib/inscriptions";
 // ⚡ IMPORTS PARAMÈTRES (IBAN de l'association pour le paiement par virement)
 import { modifierParametres } from "../actions/parametres";
 import { genererCodeReduction, toggleCodeReduction, supprimerCodeReduction } from "../actions/codesReduction";
@@ -85,6 +85,37 @@ const STATUT_INSCRIPTION_COLORS = {
 
 /* Menu déroulant personnalisé pour changer le statut d'une inscription.
    S'ouvre juste sous le bouton (position fixe → jamais rogné par un overflow parent). */
+// ✋ Demande envoyée par une famille : à valider (annulation) ou refuser
+function DemandeDesinscription({ ins, onChangerStatut }) {
+  const [enCours, setEnCours] = useState(false);
+  const nom = `${ins.enfant?.prenom || ""} ${ins.enfant?.nom || ""}`.trim();
+
+  const valider = () => {
+    if (!window.confirm(`Valider la désinscription de ${nom} ? L'inscription passe en « Annulée » et la famille reçoit un email.`)) return;
+    onChangerStatut(ins.id, "Annulée");
+  };
+
+  const refuser = async () => {
+    if (!window.confirm(`Refuser la désinscription de ${nom} ? L'inscription est maintenue et la famille reçoit un email.`)) return;
+    setEnCours(true);
+    const res = await refuserDesinscription(ins.id);
+    setEnCours(false);
+    if (res?.error) alert(res.error);
+  };
+
+  const bouton = { border: "none", padding: "8px 14px", borderRadius: "8px", fontSize: "12px", fontWeight: 800, cursor: enCours ? "wait" : "pointer" };
+
+  return (
+    <div onClick={(e) => e.stopPropagation()} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap", background: "#fff7ed", padding: "10px 14px", borderRadius: "10px" }}>
+      <p style={{ fontSize: "12px", color: "#9a3412", fontWeight: 700, margin: 0 }}>Désinscription demandée : {ins.reponsesFormulaire?.[CLE_DEMANDE]}</p>
+      <div style={{ display: "flex", gap: "8px" }}>
+        <button disabled={enCours} onClick={valider} style={{ ...bouton, background: "#991b1b", color: "#fff" }}>Valider</button>
+        <button disabled={enCours} onClick={refuser} style={{ ...bouton, background: "#fff", color: "#9a3412" }}>Refuser</button>
+      </div>
+    </div>
+  );
+}
+
 function StatutDropdown({ value, onChange }) {
   const [open, setOpen] = useState(false);
   const [coords, setCoords] = useState(null);
@@ -1981,6 +2012,7 @@ function ModalInscrits({ sejour, inscriptions, onClose, onChangerStatut, onDelet
               const dotColor = ins.enfant?.sexe === "M" ? "#3b82f6" : ins.enfant?.sexe === "F" ? "#ec4899" : C.gray;
               return (
                 <div key={ins.id} style={{ background: C.arctic, borderRadius: "16px", overflow: "hidden" }}>
+                  {demandeEnAttente(ins) && <DemandeDesinscription ins={ins} onChangerStatut={onChangerStatut} />}
                   <div
                     onClick={() => ins.enfant?.id && onFicheEnfant?.(ins.enfant.id)}
                     title="Voir la fiche complète"
@@ -3406,6 +3438,18 @@ export default function AdminDashboardClient({ stats, adminPrenom, parametres, i
                   </div>
                 </div>
               </div>
+
+              {inscriptionsVue.some(demandeEnAttente) && (
+                <div style={{ background: C.white, borderRadius: "20px", border: "2px solid #fdba74", padding: "18px", marginBottom: "16px", display: "flex", flexDirection: "column", gap: "12px" }}>
+                  <p style={{ fontSize: "14px", fontWeight: 900, color: "#9a3412", margin: 0 }}>Désinscriptions à valider ({inscriptionsVue.filter(demandeEnAttente).length})</p>
+                  {inscriptionsVue.filter(demandeEnAttente).map((ins) => (
+                    <div key={ins.id}>
+                      <p style={{ fontSize: "13px", fontWeight: 800, color: C.teal, marginBottom: "6px" }}>{ins.enfant?.prenom} {ins.enfant?.nom} · {ins.sejour?.titre} · {ins.client?.prenom} {ins.client?.nom}</p>
+                      <DemandeDesinscription ins={ins} onChangerStatut={handleChangerStatutInscription} />
+                    </div>
+                  ))}
+                </div>
+              )}
 
               {inscriptionsVue.length === 0 ? (
                 <div style={{ background: C.white, padding: "40px", borderRadius: "20px", textAlign: "center", color: C.gray }}>

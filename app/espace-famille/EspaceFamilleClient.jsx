@@ -199,13 +199,19 @@ function SejourDocumentsModal({ sejour, enfants, onClose, onUpload, uploadingDoc
         </div>
 
         <div className="p-6 border-t border-slate-200">
-          <button
-            onClick={() => onDeleteInscription(sejour)}
-            className="flex items-center gap-2 text-red-600 hover:bg-red-50 px-4 py-2 rounded-lg font-bold text-sm transition"
-          >
-            <Trash2 size={16} />
-            Annuler cette inscription
-          </button>
+          {sejour.demandeDesinscription ? (
+            <p className="text-sm font-bold text-amber-800 bg-amber-50 rounded-lg px-4 py-3">
+              Demande de désinscription en attente de validation par notre équipe.
+            </p>
+          ) : (
+            <button
+              onClick={() => onDeleteInscription(sejour)}
+              className="flex items-center gap-2 text-red-600 hover:bg-red-50 px-4 py-2 rounded-lg font-bold text-sm transition"
+            >
+              <Trash2 size={16} />
+              Demander la désinscription
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -900,7 +906,7 @@ export default function EspaceFamilleClient({
                           ) : (
                             <Clock size={14} />
                           )}{" "}
-                          {sejour.statut}
+                          {sejour.demandeDesinscription ? "Désinscription demandée" : sejour.statut}
                         </span>
                         {sejour.formSchema && (
                           <button
