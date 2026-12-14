@@ -2647,12 +2647,33 @@ function ModalQrCode({ sejour, onClose }) {
 
 /* ── TABLEAUX / GRILLES ── */
 function TableInscriptions({ data, onFicheEnfant, onChangerStatut }) {
-  const recent = (data || []).slice(0, 8);
+  const PAS = 8;
+  const [recherche, setRecherche] = useState("");
+  const [limite, setLimite] = useState(PAS);
+  // Recherche sans tenir compte des accents ni de la casse ("salome" trouve "Salomé")
+  const normaliser = (t) => (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const mots = normaliser(recherche).split(/\s+/).filter(Boolean);
+  const trouvees = (data || []).filter((ins) => {
+    const texte = normaliser([ins.enfant?.prenom, ins.enfant?.nom, ins.client?.prenom, ins.client?.nom, ins.sejour?.titre, ins.statut].join(" "));
+    return mots.every((m) => texte.includes(m));
+  });
+  const recent = trouvees.slice(0, limite);
   return (
     <div style={{ background: C.white, borderRadius: "18px", padding: "32px", border: "1px solid #e6edef", boxShadow: "0 1px 2px rgba(17,76,90,0.04)" }}>
-      <h2 style={{ fontSize: "18px", fontWeight: 800, color: C.teal, marginBottom: "24px" }}>Dernières Inscriptions</h2>
+      <h2 style={{ fontSize: "18px", fontWeight: 800, color: C.teal, marginBottom: "16px" }}>Dernières Inscriptions</h2>
+      <div style={{ position: "relative", marginBottom: "16px" }}>
+        <Search size={16} color={C.gray} style={{ position: "absolute", left: "16px", top: "50%", transform: "translateY(-50%)" }} />
+        <input
+          type="search"
+          value={recherche}
+          onChange={(e) => { setRecherche(e.target.value); setLimite(PAS); }}
+          placeholder="Rechercher un participant, un parent, un séjour..."
+          aria-label="Rechercher dans les inscriptions"
+          style={{ width: "100%", padding: "11px 18px 11px 42px", borderRadius: "999px", border: `1px solid ${C.lightGray}`, outline: "none", color: C.teal, fontWeight: 600, fontSize: "13px" }}
+        />
+      </div>
       {recent.length === 0 ? (
-        <p style={{ fontSize: "13px", color: C.gray }}>Aucune inscription pour le moment.</p>
+        <p style={{ fontSize: "13px", color: C.gray }}>{mots.length ? "Aucune inscription ne correspond à cette recherche." : "Aucune inscription pour le moment."}</p>
       ) : (
         <table style={{ width: "100%", borderCollapse: "collapse" }}>
           <thead><tr style={{ borderBottom: `2px solid ${C.arctic}`, textAlign: "left" }}>
@@ -2686,6 +2707,13 @@ function TableInscriptions({ data, onFicheEnfant, onChangerStatut }) {
             })}
           </tbody>
         </table>
+      )}
+      {trouvees.length > limite && (
+        <div style={{ textAlign: "center", marginTop: "18px" }}>
+          <button type="button" onClick={() => setLimite((l) => l + PAS)} style={{ background: C.arctic, color: C.teal, border: "none", padding: "11px 24px", borderRadius: "999px", fontWeight: 800, fontSize: "13px", cursor: "pointer" }}>
+            Voir plus ({trouvees.length - limite} restante{trouvees.length - limite > 1 ? "s" : ""})
+          </button>
+        </div>
       )}
     </div>
   );
